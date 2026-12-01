@@ -25,6 +25,11 @@ local function winsafe(name)
   return (name:gsub('[<>:"/\\|%?%*]', function(c) return c == ':' and ' -' or '_' end):gsub('[ .]+$', ''))
 end
 
+function M.canonical_name(hit, path)
+  local stem = hit.archive and hit.game or U.stem(hit.rom)
+  return winsafe(stem .. '.' .. U.ext(path))
+end
+
 function M.new(C)
   local self = { C = C, placed = {}, by_sha1 = {}, taken = {}, ops = {}, report = {} }
   self.multi = set(C.multi_ext)
@@ -54,7 +59,7 @@ function M:dat_index(p)
   if not self.idx[p.name] then
     local paths = {}
     for _, d in ipairs(p.dats) do paths[#paths + 1] = self.C.dats .. '/' .. d end
-    self.idx[p.name] = DAT.load(paths)
+    self.idx[p.name] = DAT.load(paths, self.strict)
   end
   return self.idx[p.name]
 end
@@ -64,9 +69,11 @@ function M:match(f, idx)
   if not idx then return nil end
   if f.members and #f.members > 0 then
     local game, dat
+    local seen = {}
     for _, m in ipairs(f.members) do
       local hit = idx.crc[m.crc .. ':' .. m.msize]
-      if not hit then return nil end
+      if not hit or (self.strict and seen[hit.rom]) then return nil end
+      seen[hit.rom] = true
       if game and (hit.game ~= game or hit.dat ~= dat) then return nil end
       game, dat = hit.game, hit.dat
     end
@@ -74,8 +81,13 @@ function M:match(f, idx)
     return { game = game, dat = dat, archive = true }
   end
   local hit = f.sha1 and idx.sha1[f.sha1]
+  if self.strict and hit == false then return nil end
   if not hit and f.hsha1 then -- headerless or untrimmed hashes, comma-separated
-    for h in f.hsha1:gmatch('[^,]+') do hit = hit or idx.sha1[h] end
+    for h in f.hsha1:gmatch('[^,]+') do
+      local alt = idx.sha1[h]
+      if self.strict and (alt == false or (alt and hit and alt.rom ~= hit.rom)) then return nil end
+      hit = hit or alt
+    end
   end
   if hit and idx.games[hit.dat .. '\0' .. hit.game] == 1 then return hit end
   return nil
@@ -154,10 +166,9 @@ function M:add_source(src, files)
         local hit = flat and p and p.rename ~= false and not multi_dir[U.dirname(f.path)]
           and self:match(f, self:dat_index(p))
         if hit then
-          local name = hit.archive and (hit.game .. '.' .. U.ext(f.path))
-            or (U.stem(hit.rom) .. '.' .. U.ext(f.path))
+          local name = M.canonical_name(hit, f.path)
           self:count('renamed to DAT name')
-          self:place(f, 'Games/' .. folder .. '/' .. winsafe(name), 'link', true)
+          self:place(f, 'Games/' .. folder .. '/' .. name, 'link', true)
         else
           self:count(p and 'kept original name' or 'kept original name (no platform rules)')
           self:place(f, 'Games/' .. folder .. '/' .. sub, 'link', flat and not multi_dir[U.dirname(f.path)])
@@ -181,10 +192,9 @@ function M:add_source(src, files)
         local hit = p.rename ~= false and not multi_dir[U.dirname(f.path)] and self:match(f, self:dat_index(p))
         if hit then
           local dest = self.dat_platform[hit.dat] or p
-          local name = hit.archive and (hit.game .. '.' .. U.ext(f.path))
-            or (U.stem(hit.rom) .. '.' .. U.ext(f.path))
+          local name = M.canonical_name(hit, f.path)
           self:count('renamed to DAT name')
-          self:place(f, 'Games/' .. dest.name .. '/' .. winsafe(name), 'link', true)
+          self:place(f, 'Games/' .. dest.name .. '/' .. name, 'link', true)
         elseif p.rename == false or not flat or multi_dir[U.dirname(f.path)] then
           self:count('kept original name')
           self:place(f, 'Games/' .. p.name .. '/' .. sub, 'link', flat and not multi_dir[U.dirname(f.path)])

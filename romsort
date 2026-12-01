@@ -20,7 +20,7 @@ self=$(readlink -f "$0")
 here=$(dirname "$self")
 
 lua=
-for c in luajit lua5.4 lua5.3 lua5.1 lua; do
+for c in "${ROMSORT_LUA:-luajit}" luajit lua5.4 lua5.3 lua5.1 lua; do
     if command -v "$c" >/dev/null 2>&1; then lua=$c; break; fi
 done
 [ -n "$lua" ] || { echo "romsort: needs luajit or lua 5.1+" >&2; exit 1; }
@@ -30,7 +30,7 @@ args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     [ "${args[i]}" = --config ] && cfg=$(readlink -f "${args[i + 1]:-}")
 done
-state=$("$lua" -e "local C=dofile('$cfg'); io.write(C.state)")
+state=$(ROMSORT_CONFIG="$cfg" "$lua" -e 'io.write(dofile(os.getenv("ROMSORT_CONFIG")).state)')
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 
@@ -67,7 +67,7 @@ _run)
     mapfile -t goal <"$state/goal"
     echo "=== romsort ${goal[*]} $(date '+%a %F %T %Z')"
     rc=0
-    "$lua" "$here/romsort.lua" "${goal[@]}" || rc=$?
+    env ROMSORT_LUA="$lua" "$lua" "$here/romsort.lua" "${goal[@]}" || rc=$?
     if [ $rc -eq 0 ]; then
         rm -f "$state/goal" "$state/goal.failures"
         echo "=== done $(date '+%a %F %T %Z')"
@@ -127,14 +127,14 @@ autostart)
     *)   echo "romsort: autostart on|off" >&2; exit 2 ;;
     esac
     ;;
-plan|build|check)
+adopt|rename|plan|build|check)
     mkdir -p "$state"
     exec 9>"$state/lock"
     flock -n 9 || { echo "romsort: another run holds $state/lock" >&2; exit 1; }
     echo "=== romsort $cmd $* $(date '+%a %F %T %Z')"
-    exec "$lua" "$here/romsort.lua" "$cmd" "$@" --config "$cfg"
+    exec env ROMSORT_LUA="$lua" "$lua" "$here/romsort.lua" "$cmd" "$@" --config "$cfg"
     ;;
 *)
-    exec "$lua" "$here/romsort.lua" "$cmd" "$@"
+    exec env ROMSORT_LUA="$lua" "$lua" "$here/romsort.lua" "$cmd" "$@"
     ;;
 esac

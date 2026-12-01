@@ -197,4 +197,34 @@ grep -q 'edited in LaunchBox' "$x" || fail "user edit to generated XML clobbered
 [ -f "$x.romsort-new" ] || fail ".romsort-new written beside edited XML"
 pass "edits made in the sorted library are kept"
 
+
+
+# A standalone library owns both sorted and unplaced data after import.
+cli() { "$here/romsort" "$@" --config "$work/config.lua"; }
+printf 'unidentified' > "$R/F/indie-dump.gb"
+printf 'outside configured game trees' > "$R/F/loose.txt"
+cli adopt "$R/F" "$R/P" || fail "standalone adoption"
+cli adopt "$R/F" "$R/P" || fail "repeat adoption audit"
+cmp "$R/F/loose.txt" "$out/Unsorted/F/loose.txt" || fail "extra file omitted"
+test -f "$out/Unsorted/F/cards/c1/GB/Imgs/mystery.png" || fail "skipped file omitted"
+mv "$R/F" "$work/offline-F"
+mv "$R/P" "$work/offline-P"
+cli check || fail "standalone check with no import roots"
+cli rename 'Games/Nintendo Game Boy/my hack.gb' 'Homebrew.gb' || fail "standalone rename"
+grep -Fq 'Games\Nintendo Game Boy\Homebrew.gb</ApplicationPath>' "$x" || fail "renamed XML reference"
+test ! -e "$G/my hack.gb" || fail "old name still present"
+if cli rename 'Games/Nintendo Game Boy/Homebrew.gb' 'Tetris (World) (Rev 1).gb'; then fail "clobber"; fi
+if cli rename 'Games/Sony Playstation/Disc Game/game (track 1).bin' 'renamed.bin'; then fail "disc dependency"; fi
+cli rename 'Unsorted/F/indie-dump.gb' 'Games/Nintendo Game Boy/Indie.gb' || fail "place preserved ROM"
+cmp "$G/Indie.gb" "$work/offline-F/indie-dump.gb" || fail "preserved ROM differs"
+cli plan || fail "standalone plan"
+cli build || fail "standalone build"
+test -f "$G/Homebrew.gb" && test ! -e "$G/my hack.gb" || fail "build reversed a rename"
+test -f "$G/Packs/Tetris (World) (Rev 1).gb" || fail "in-place DAT rename"
+cli build || fail "repeat standalone build"
+! grep -q '^rename' "$R/sorted/.romsort/canonical-plan.tsv" || fail "repeat build has more renames"
+grep -q '^no unique DAT match' "$R/sorted/.romsort/canonical-plan.tsv" || fail "unmatched files omitted"
+pass "standalone adoption, canonical renames and source-independent rebuild"
+
+PYTHONDONTWRITEBYTECODE=1 python3 "$here/test/standalone.py" "$work" || fail "standalone recovery"
 echo "all tests passed ($work)"

@@ -15,7 +15,48 @@ fastest). `7z` is optional; with it, `.7z` and `.rar` archives are matched too.
 It does not have to be on the host: `seven_zip` in the config can name a command
 such as `incus exec mybox -- 7z` that sees the same paths.
 
-## What it does
+## Make an existing sorted library standalone
+
+On Linux with Python 3.10+ and SQLite support, run the following against
+your existing config. Supply the **whole input directories**, including
+folders outside the configured game collections.
+
+```sh
+./romsort adopt /srv/roms/F /srv/roms/P
+./romsort check
+./romsort plan             # review sorted/.romsort/canonical-plan.tsv
+./romsort build            # apply the eligible canonical renames in place
+```
+
+Adoption catalogs the current sorted filenames and LaunchBox XML. Every
+source file is mapped to a library file. Additional data is retained under
+`LaunchBox/Unsorted/<source>/...`, including skipped files and the original
+versions of rewritten XML. On the same filesystem the importer can add a
+hardlink. Where linking is unavailable it copies and compares the bytes.
+Adoption verifies every original file against its library destination.
+Repeating the same adopt command audits coverage again.
+
+Once adopted, the SQLite catalog in the LaunchBox root selects standalone
+mode for foreground and detached commands. Keep this catalog with the library.
+`check` verifies that every catalogued file exists and checks LaunchBox path
+values against the unresolved references recorded at adoption. `plan` and
+`build` scan Games against the configured DATs using only the sorted library.
+The first plan builds a separate hash cache. A build updates eligible
+filenames and the corresponding paths in LaunchBox XML. Occupied names and
+known companion-file dependencies are listed for review. Files lacking a
+unique match appear in the plan and keep their names. The import directories can be taken offline after
+verification. Removing old source paths is a separate operation.
+
+To apply a reviewed name, or place a preserved game into an existing platform
+folder, use library-relative paths. The command records the rename before
+applying it and completes interrupted changes on the next command.
+
+```sh
+./romsort rename 'Games/Nintendo DS/old.nds' 'Reviewed title.nds'
+./romsort rename 'Unsorted/F/loose.gb' 'Games/Nintendo Game Boy/Reviewed title.gb'
+```
+
+## Initial source-based build
 
 romsort reads every source you list: a LaunchBox install, loose `Games`
 folders on other drives, and dumps of handheld SD cards. It builds a second,
@@ -36,8 +77,8 @@ sorted/LaunchBox/
   including `J:\` and `P:\` drive paths and wrong-case Windows names, and is
   rewritten to the file's new place. Only the path text changes; every other
   byte of the XML is preserved. Images match on titles, which never change.
-* **Nothing is copied or moved.** The library is hardlinks into your sources,
-  so it costs no disk. Deleting it loses nothing. Small mutable files
+* **Storage.** Initial placement uses hardlinks where available and verified
+  copies where the filesystem cannot link. Small mutable files
   (`Data/`, emulator configs, saves) are copied instead, so LaunchBox writing
   to them never reaches the original install.
 * **Nothing breaks that worked.** `romsort check` (run after every build)
@@ -128,9 +169,8 @@ Everything a run produces lives in the state directory (`sorted/.romsort/`):
 
 `config.lua` is plain Lua and documents every field. The parts you will touch:
 
-* `out`, `state`: where the sorted LaunchBox root and its state go. These must be
-  on the same filesystem as the sources, because hardlinks cannot cross
-  filesystems.
+* `out`, `state`: where the sorted LaunchBox root and its state go. On a different
+  filesystem the initial build needs space for copies.
 * `launchbox`: the install whose `Data/` is mirrored and rewritten.
 * `drives`: what each Windows drive letter in LaunchBox paths maps to.
 * `sources`: each tree to sort, in precedence order. The layout is either

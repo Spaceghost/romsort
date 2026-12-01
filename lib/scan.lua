@@ -160,7 +160,7 @@ function M.hash(files, state, jobs, label)
   local todo, bytes, by_path, rehash = {}, 0, {}, {}
   for _, f in ipairs(files) do
     local c = fcache[f.path]
-    if c and c.size == tostring(f.size) and c.mtime == f.mtime and c.sha1 and #c.sha1 == 40 then
+    if c and c.size == tostring(f.size) and c.mtime == f.mtime and c.inode == f.inode and c.sha1 and #c.sha1 == 40 then
       f.sha1, f.hsha1 = c.sha1, c.hsha1 ~= '-' and c.hsha1 or nil
       -- cached before untrimming existed: only the extra hashes are missing
       if c.hsha1 == '-' and trimmed(f.path, f.size) then rehash[#rehash + 1] = f end

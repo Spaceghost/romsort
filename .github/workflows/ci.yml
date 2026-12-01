@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -13,7 +12,8 @@ jobs:
     strategy:
       matrix:
         lua: [luajit, lua5.1, lua5.4]
-    runs-on: ubuntu-latest
+    if: github.event.repository.full_name == 'Spaceghost/romsort' && github.actor == 'Spaceghost'
+    runs-on: [self-hosted, Linux, X64, incus, ubuntu-tiny, spaceghost-romsort]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

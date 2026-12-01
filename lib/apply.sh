@@ -27,7 +27,18 @@ while IFS= read -r -d '' op && IFS= read -r -d '' src && IFS= read -r -d '' dst;
             # identical bytes from another copy of the source are just as good
             [ "$src" -ef "$dst" ] || cmp -s -- "$src" "$dst" || echo "CONFLICT $dst"
         else
-            ln -- "$src" "$dst" 2>/dev/null && echo "LINK $dst" || echo "FAIL link $dst"
+            if ln -- "$src" "$dst" 2>/dev/null; then
+                echo "LINK $dst"
+            else
+                # A verified copy also works across filesystems. Publish only a
+                # complete file and leave any concurrently created path alone.
+                tmp=$(mktemp -- "$dir/.romsort-copy.XXXXXXXX") || { echo "FAIL copy $dst"; continue; }
+                if cp -p -- "$src" "$tmp" && cmp -s -- "$src" "$tmp" && mv -nT -- "$tmp" "$dst"; then
+                    if [ ! -e "$tmp" ] || cmp -s -- "$src" "$dst"; then echo "COPY $dst"
+                    else echo "CONFLICT $dst"; fi
+                else echo "FAIL copy $dst"; fi
+                rm -f -- "$tmp"
+            fi
         fi ;;
     copy)
         if [ -e "$dst" ]; then

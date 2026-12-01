@@ -19,10 +19,11 @@ usage: romsort <command> [--config FILE]
            check it. Safe to re-run; only changed work is redone.
   check    verify the sorted library: every LaunchBox path that worked in
            the original still works, and the XML differs only in paths.
+  adopt ROOT...   preserve complete input trees and switch to standalone mode
+  rename REL NAME_OR_REL   rename or place a game inside an adopted library
   status   show the last run's report.
 
-The library is hardlinks into the sources, so it costs no disk and deleting
-it loses nothing. Sources are only ever read.]]
+After adoption, plan, build and check use the sorted library as their input.]]
 
 local cmd = arg[1]
 local cfg_path = here .. '/config.lua'
@@ -35,6 +36,31 @@ if not cmd or cmd == '-h' or cmd == '--help' or cmd == 'help' then
 end
 local C = dofile(cfg_path)
 if C.seven_zip then SCAN.seven_zip = C.seven_zip end
+
+-- Dispatch here so foreground, detached and direct Lua callers use the same library.
+local catalog = C.out .. '/.romsort-library.sqlite3'
+if cmd == 'adopt' or cmd == 'rename' or
+    ((cmd == 'plan' or cmd == 'build' or cmd == 'check') and U.sh('test -e ' .. U.q(catalog))) then
+  U.mkdirp(C.state)
+  local argv = { 'python3', here .. '/lib/library.py', cmd, C.out, C.state, cfg_path,
+    os.getenv('ROMSORT_LUA') or arg[-1] or 'lua' }
+  if cmd == 'adopt' then
+    argv[#argv + 1] = C.launchbox
+    for _, source in ipairs(C.sources) do argv[#argv + 1] = source.root end
+    argv[#argv + 1] = '--roots'
+  end
+  local i = 2
+  while i <= #arg do
+    if arg[i] == '--config' then i = i + 2
+    else argv[#argv + 1] = arg[i]; i = i + 1 end
+  end
+  for j, v in ipairs(argv) do argv[j] = U.q(v) end
+  U.progress_to(C.state .. '/progress')
+  U.progress('standalone ' .. cmd, nil, nil, nil, true)
+  local ok = U.sh(table.concat(argv, ' '))
+  U.progress('standalone ' .. cmd .. (ok and ' finished' or ' FAILED'), nil, nil, nil, true)
+  os.exit(ok and 0 or 1)
+end
 
 local function stat_one(path)
   local p = io.popen('find ' .. U.q(path) .. ' -maxdepth 0 -type f -printf "%s\\t%T@\\t%i" 2>/dev/null')
@@ -66,6 +92,19 @@ end
 
 local function plan()
   U.mkdirp(C.state)
+  if not U.sh('test -d ' .. U.q(C.launchbox .. '/Data')) then
+    U.die('missing LaunchBox input: %s', C.launchbox)
+  end
+  for _, old in ipairs(U.tsv_read(C.state .. '/manifest.tsv', { 'op', 'dst', 'src' })) do
+    if old.src then
+      for _, src in ipairs(C.sources) do
+        if old.src:sub(1,#src.root + 1) == src.root .. '/' then src.was_used = true end
+      end
+    end
+  end
+  for _, src in ipairs(C.sources) do
+    if src.was_used and not U.sh('test -d ' .. U.q(src.root)) then U.die('missing input: %s', src.root) end
+  end
   local planner = PLAN.new(C)
   local all, by_path = {}, {}
 
@@ -255,6 +294,10 @@ local function build()
   table.sort(records, function(a, b) return a[3] < b[3] end)
   U.log('applying %d ops', #records)
   local tally, notes = run_apply(records)
+  if tally.FAIL or tally.CONFLICT then
+    for _, note in ipairs(notes) do U.log('%s', note) end
+    U.die('could not place all files; previous manifest retained')
+  end
   local summary = {}
   for k, v in pairs(tally) do summary[#summary + 1] = k:lower() .. '=' .. v end
   table.sort(summary)
